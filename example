@@ -11,16 +11,17 @@ jar {
 plugins {
     id 'java'
     id 'application'
-    id 'com.github.bjornvester.wsdl2java' version '2.0.2'   // genera clases desde WSDL
-    id 'com.gradleup.shadow' version '8.3.5'                // fat jar ejecutable
+    id 'com.github.bjornvester.wsdl2java' version '2.0.2'
+    // Sin Shadow: jar "thin" + carpeta lib/ referenciada en el manifiesto (Class-Path)
 }
 
 group   = 'com.example'
 version = '1.0.0'
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_21   // Java 8 -> VERSION_1_8
-    targetCompatibility = JavaVersion.VERSION_21
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
 }
 
 application {
@@ -32,25 +33,18 @@ repositories {
 }
 
 wsdl2java {
-    // 👇 CAMBIA esto por la ruta de TU WSDL (puedes poner varios)
     includesWithOptions = [
-        'src/main/resources/wsdl/TU_SERVICIO.wsdl': []
-        // ,'src/main/resources/wsdl/otro.wsdl': ['-p', 'com.example.otro']
+        'src/main/resources/wsdl/calculator.wsdl': []
     ]
-    // Java 8 (namespace javax): descomenta ->  useJakarta = false
 }
 
 dependencies {
-    // Runtime JAX-WS (Jakarta, Java 11+). Usa la última 4.0.x.
     implementation 'com.sun.xml.ws:jaxws-rt:4.0.3'
-
-    // Si tu app usa SQL Server:
-    // runtimeOnly 'com.microsoft.sqlserver:mssql-jdbc:12.8.1.jre11'
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
 
-    // Para pasar Snyk: cuando reporte, fuerza versiones aquí (ver nota abajo)
+    // Snyk: fuerza aqui versiones "fixed in" que reporte
     // constraints {
     //     implementation('org.glassfish.jaxb:jaxb-runtime:4.0.5') { because 'fix SNYK' }
     // }
@@ -58,10 +52,21 @@ dependencies {
 
 test { useJUnitPlatform() }
 
-// ---- Fat jar ejecutable (java -jar) con fusión de servicios SPI (SOAP) ----
-shadowJar {
-    archiveClassifier = ''
-    mergeServiceFiles()
-    manifest { attributes 'Main-Class': application.mainClass.get() }
+// ---- Copia las dependencias a build/libs/lib ----
+tasks.register('copyDeps', Copy) {
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('libs/lib')
 }
-tasks.named('build') { dependsOn 'shadowJar' }
+
+// ---- jar ejecutable con java -jar (usa la carpeta lib/ via Class-Path) ----
+jar {
+    dependsOn 'copyDeps'
+    manifest {
+        attributes(
+            'Main-Class': application.mainClass.get(),
+            // Referencia a cada dependencia dentro de lib/ (relativo al jar)
+            'Class-Path': configurations.runtimeClasspath.collect { 'lib/' + it.name }.join(' ')
+        )
+    }
+}
+
